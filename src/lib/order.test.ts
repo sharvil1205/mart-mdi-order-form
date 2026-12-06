@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  batchNumeral, checkoutErrors, clearDrafts, draftKey, firstBadLine, fitSize, fitToForm, gradYear, itemCap, lineErrors, lineToCart, linesTotal, newLine, pickProduct, restoreDraft, type Draft, type Line,
+  batchNumeral, checkoutErrors, chosenQr, formQrs, payOptions, clearDrafts, draftKey, firstBadLine, fitSize, fitToForm, gradYear, itemCap, lineErrors, lineToCart, linesTotal, newLine, pickProduct, restoreDraft, type Draft, type Line,
 } from './order'
 import type { FormProduct, OrderForm } from './types'
 
@@ -186,6 +186,26 @@ describe('checkout', () => {
     expect(checkoutErrors({ ...ready, txn: '' }, withQr)).toContain('Add the UPI transaction ID.')
     expect(checkoutErrors(ready, form)).toContain("Payment isn't open yet.")
     expect(checkoutErrors({ ...ready, bag: [line({ name: '' })] }, withQr)[0]).toMatch(/^Item 1:/)
+  })
+
+  const A = { id: 'a', payee_name: 'Animesh', upi_id: null, image_path: 'qr/a.png' }
+  const B = { id: 'b', payee_name: 'Ekta', upi_id: null, image_path: 'qr/b.png' }
+  const C = { id: 'c', payee_name: 'Rohan', upi_id: null, image_path: 'qr/c.png' }
+  const two = { ...form, qrs: [A, B], qr: A }
+  it('with two QRs on show, the student has to say which one they paid', () => {
+    expect(formQrs(two)).toEqual([A, B])
+    expect(formQrs(withQr)).toEqual([withQr.qr]) // an older database sends one QR
+    expect(checkoutErrors(ready, two)).toEqual(['Pick the QR you paid to.'])
+    expect(chosenQr({ ...ready, paid_qr: B }, two)).toEqual(B)
+    expect(checkoutErrors({ ...ready, paid_qr: B }, two)).toEqual([])
+  })
+  it('one QR on show is picked for them', () => {
+    expect(chosenQr(ready, { ...form, qrs: [C], qr: C })).toEqual(C)
+  })
+  it('keeps the QR they paid even if the pair changed while they were in their UPI app', () => {
+    const later = { ...form, qrs: [B, C], qr: B }
+    expect(payOptions({ ...ready, paid_qr: A }, later)).toEqual([B, C, A])
+    expect(chosenQr({ ...ready, paid_qr: A }, later)).toEqual(A)
   })
 })
 

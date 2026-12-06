@@ -45,6 +45,12 @@ export interface Api {
     addQr(q: { payee_name: string; upi_id: string | null; image_path: string }): Promise<void>
     /** null = no live QR (students can't pay until one is live) */
     setActiveQr(id: string | null): Promise<void>
+    /** randomise off: make a QR live or take it down by hand (at most 2 live) */
+    setQrLive(id: string, live: boolean): Promise<void>
+    /** on: every QR is in the pool and each student sees 2, shuffled after each order */
+    setQrRandom(on: boolean): Promise<void>
+    /** never shown again; payments already made to it still go through for 2 hours */
+    removeQr(id: string): Promise<void>
     /** MART super admin? Only they can change a round's theme. */
     isSuper(): Promise<boolean>
     setTheme(campaignId: string, theme: ThemeId): Promise<void>

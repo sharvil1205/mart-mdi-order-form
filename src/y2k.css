@@ -161,6 +161,16 @@ h2.cz-h { margin: 0 0 14px; }
 .co-pay .qr img { display: block; width: min(220px, 60vw); height: auto; }
 .co-pay-meta { display: grid; gap: 6px; justify-items: start; }
 .co-amount { font: 900 34px var(--display); color: var(--loud); }
+.co-qrs { display: grid; gap: 14px; margin-bottom: 12px; }
+.co-two { margin: 0 0 12px; }
+/* two QRs: each a box the student ticks once they've paid it */
+.co-pay.choice { padding: 14px; border: 2px solid var(--line); border-radius: 20px; }
+.co-pay.choice.picked { border-color: var(--loud); box-shadow: 0 0 0 3px color-mix(in srgb, var(--loud) 25%, transparent); }
+.co-pay.choice .qr img { width: min(180px, 52vw); }
+.co-pay.choice .co-amount { font-size: 26px; }
+.co-paid { font-weight: 700; margin-top: 4px; }
+.co-paid input { accent-color: var(--loud); }
+.co-paid.bad { color: var(--bad); }
 .co-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, var(--loud) 14%, transparent); font-weight: 600; }
 .co-missing { margin: 0 0 12px; padding-left: 18px; color: var(--bad); }
 .co-side .co-sum { display: grid; gap: 4px; }
@@ -170,6 +180,9 @@ h2.cz-h { margin: 0 0 14px; }
   .co-side { position: sticky; top: calc(var(--top) + 16px); }
   .co-pay { grid-template-columns: auto 1fr; align-items: start; }
   .co-pay .qr { margin: 0; }
+  .co-qrs.two { grid-template-columns: 1fr 1fr; }
+  .co-qrs.two .co-pay { grid-template-columns: 1fr; }
+  .co-qrs.two .co-pay .qr { margin: 0 auto; }
 }
 
 /* ---------- sign-in, closed, confirmation ---------- */

@@ -64,13 +64,10 @@ export default function Admin({ onLook }: { onLook(): void }) {
           <h2>Round</h2>
           {round && <RoundCard round={round} run={run} />}
           {round && <LookCard round={round} isSuper={isSuper} run={run} onLook={onLook} />}
-          <h2>Payment QR</h2>
-          <p className="note">One QR is live at a time. When a UPI limit is hit, add the next person's QR and make it live. Orders started on the old QR still go through for 2 hours.</p>
-          {state.qrs.map((q) => <QrRow key={q.id} q={q} run={run} />)}
-          {state.qrs.some((q) => q.active) && (
-            <button type="button" className="btn ghost" onClick={() => void run(() => api.admin.setActiveQr(null), 'No QR is live now')}>Take the live QR down</button>
-          )}
-          <AddQr run={run} />
+          <h2>Payment QRs</h2>
+          <QrSettings random={state.qr_random ?? true} count={state.qrs.length} live={state.qrs.filter((q) => q.active).length} run={run} />
+          {state.qrs.map((q) => <QrRow key={q.id} q={q} random={state.qr_random ?? true} run={run} />)}
+          <AddQr random={state.qr_random ?? true} run={run} />
         </div>
         <div className="admin-col">
           <h2>Products</h2>
@@ -222,7 +219,27 @@ function ProductCard({ p, run }: { p: AdminProduct; run: Run }) {
   )
 }
 
-function QrRow({ q, run }: { q: AdminQr; run: Run }) {
+/** Shuffle (default): every QR is used, 2 per student, a new pair after each order. Off: up to 2 made live by hand. */
+function QrSettings({ random, count, live, run }: { random: boolean; count: number; live: number; run: Run }) {
+  const api = useApi()
+  return (
+    <div className="card stack">
+      <label className="toggle">
+        <input type="checkbox" checked={random}
+          onChange={(e) => { const on = e.target.checked; void run(() => api.admin.setQrRandom(on), on ? 'Shuffling QRs: each student sees 2' : 'Shuffle off: make up to 2 QRs live by hand') }} />
+        <b>Shuffle QRs</b>
+      </label>
+      <p className="note">
+        {random
+          ? `On: all ${count} QR${count === 1 ? '' : 's'} below are used. Each student sees 2 of them, picked at random, and a different pair after every order, so payments spread out instead of piling onto one QR.`
+          : `Off: students see the QRs you make live (at most 2${live ? `, ${live} live now` : ', none live now'}).`}
+        {' '}Removing a QR hides it for good; payments already made to it still go through for 2 hours.
+      </p>
+    </div>
+  )
+}
+
+function QrRow({ q, random, run }: { q: AdminQr; random: boolean; run: Run }) {
   const api = useApi()
   const img = useFileUrl('form-assets', q.image_path)
   return (
@@ -232,14 +249,28 @@ function QrRow({ q, run }: { q: AdminQr; run: Run }) {
         <b>{q.payee_name}</b>
         <div className="fineprint">{q.upi_id ?? 'No UPI ID'}</div>
       </div>
-      {q.active ? <span className="badge ok">Live</span> : (
-        <button type="button" className="btn ghost sm" onClick={() => void run(() => api.admin.setActiveQr(q.id), `${q.payee_name}'s QR is live`)}>Make live</button>
-      )}
+      <div className="row qr-actions">
+        {random ? (
+          <span className="badge ok">In the shuffle</span>
+        ) : q.active ? (
+          <>
+            <span className="badge ok">Live</span>
+            <button type="button" className="btn ghost sm" onClick={() => void run(() => api.admin.setQrLive(q.id, false), `${q.payee_name}'s QR is down`)}>Take down</button>
+          </>
+        ) : (
+          <button type="button" className="btn ghost sm" onClick={() => void run(() => api.admin.setQrLive(q.id, true), `${q.payee_name}'s QR is live`)}>Make live</button>
+        )}
+        <button type="button" className="btn ghost sm danger"
+          onClick={() => {
+            if (!window.confirm(`Remove ${q.payee_name}'s QR? Students won't see it again. Payments already made to it still go through for 2 hours.`)) return
+            void run(() => api.admin.removeQr(q.id), `${q.payee_name}'s QR removed`)
+          }}>Remove</button>
+      </div>
     </div>
   )
 }
 
-function AddQr({ run }: { run: Run }) {
+function AddQr({ random, run }: { random: boolean; run: Run }) {
   const api = useApi()
   const toast = useToast()
   const [name, setName] = useState('')
@@ -267,7 +298,7 @@ function AddQr({ run }: { run: Run }) {
           setName('')
           setUpi('')
           setFile(null)
-        }, 'QR added. Make it live when you want students to use it.')
+        }, random ? 'QR added. It joins the shuffle straight away.' : 'QR added. Make it live when you want students to use it.')
       }}>Add QR</button>
     </div>
   )

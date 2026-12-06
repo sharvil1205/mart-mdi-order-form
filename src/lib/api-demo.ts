@@ -58,10 +58,28 @@ export function createDemoApi(): Api {
   const roundName = () => (round.theme === 'hoodies' ? 'Winter Hoodies 2026' : 'Batch Tees 2026')
   const superAdmin = true
   const now = () => new Date().toISOString()
-  const qrs: AdminQr[] = [
-    { id: 'qr1', payee_name: 'Animesh (MART)', upi_id: 'animesh@okdemo', image_path: 'qr/animesh.svg', active: true, activated_at: now(), deactivated_at: null, created_at: now() },
-    { id: 'qr2', payee_name: 'Ekta (MART)', upi_id: 'ekta@okdemo', image_path: 'qr/ekta.svg', active: false, activated_at: null, deactivated_at: null, created_at: now() },
+  const qrs: (AdminQr & { removed_at?: string })[] = [
+    { id: 'qr1', payee_name: 'Animesh (MART)', upi_id: 'animesh@okdemo', image_path: 'qr/animesh.svg', active: true, pinned: true, activated_at: now(), deactivated_at: null, created_at: now() },
+    { id: 'qr2', payee_name: 'Ekta (MART)', upi_id: 'ekta@okdemo', image_path: 'qr/ekta.svg', active: true, pinned: false, activated_at: now(), deactivated_at: null, created_at: now() },
+    { id: 'qr3', payee_name: 'Rohan (MART)', upi_id: 'rohan@okdemo', image_path: 'qr/rohan.svg', active: true, pinned: false, activated_at: now(), deactivated_at: null, created_at: now() },
   ]
+  // same rules as the database (20261206120000_form_qr_rotation.sql)
+  let qrRandom = true
+  const syncQrs = () => {
+    for (const q of qrs) {
+      const on = !q.removed_at && (qrRandom || !!q.pinned)
+      if (on && !q.active) { q.active = true; q.activated_at = now() }
+      if (!on && q.active) { q.active = false; q.deactivated_at = now() }
+    }
+  }
+  const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+  const qrsForMe = () => {
+    const live = qrs.filter((q) => q.active && !q.removed_at)
+    const pick = qrRandom
+      ? [...live].sort((a, b) => hash(`${a.id}:${orders.length}`) - hash(`${b.id}:${orders.length}`))
+      : [...live].sort((a, b) => (a.activated_at ?? '').localeCompare(b.activated_at ?? ''))
+    return pick.slice(0, 2).map((q) => ({ id: q.id, payee_name: q.payee_name, upi_id: q.upi_id, image_path: q.image_path }))
+  }
   const files = new Map<string, string>()
   const usedTxns = new Set<string>(['400000000001'])
   let profile: OrderForm['me'] = null
@@ -108,7 +126,7 @@ export function createDemoApi(): Api {
 
     async getForm() {
       await delay()
-      const active = qrs.find((q) => q.active)
+      const mine = qrsForMe()
       return {
         round: round.is_open ? { ...round, title: round.title || 'Batch Tees 2026' } : null,
         products: round.is_open
@@ -117,7 +135,8 @@ export function createDemoApi(): Api {
               description: p.form.description, photo_paths: p.form.photo_paths, allow_custom_size: p.form.allow_custom_size,
             }))
           : [],
-        qr: active ? { id: active.id, payee_name: active.payee_name, upi_id: active.upi_id, image_path: active.image_path } : null,
+        qrs: mine,
+        qr: mine[0] ?? null,
         me: profile,
         email: me.email,
         team_only_round_open: false, // the demo user counts as a MART team member
@@ -180,7 +199,7 @@ export function createDemoApi(): Api {
         await delay()
         const r: AdminRound = { campaign_id: campaignId, name: roundName(), orders: orders.length - 1, form: { ...round }, products: structuredClone(cur()) }
         const other: AdminRound = { campaign_id: 'hoodies', name: 'Hoodies 2027', orders: 0, form: null, products: [] }
-        return { rounds: [r, other], qrs: structuredClone(qrs) }
+        return { rounds: [r, other], qrs: structuredClone(qrs.filter((q) => !q.removed_at)), qr_random: qrRandom }
       },
       async setOpen(cid, open) {
         await delay()
@@ -205,21 +224,32 @@ export function createDemoApi(): Api {
       },
       async addQr(q) {
         await delay()
-        qrs.unshift({ ...q, id: uid(), active: false, activated_at: null, deactivated_at: null, created_at: now() })
+        qrs.unshift({ ...q, id: uid(), active: false, pinned: false, activated_at: null, deactivated_at: null, created_at: now() })
+        syncQrs()
+      },
+      async setQrLive(id, live) {
+        await delay()
+        const q = qrs.find((x) => x.id === id && !x.removed_at) ?? fail('Unknown QR')
+        if (live && !q.pinned && qrs.filter((x) => x.pinned && !x.removed_at).length >= 2) fail('At most 2 QRs can be live at a time. Take one down first.')
+        q.pinned = live
+        syncQrs()
+      },
+      async setQrRandom(on) {
+        await delay()
+        qrRandom = on
+        syncQrs()
+      },
+      async removeQr(id) {
+        await delay()
+        const q = qrs.find((x) => x.id === id && !x.removed_at) ?? fail('Unknown QR')
+        q.removed_at = now()
+        q.pinned = false
+        syncQrs()
       },
       async setActiveQr(id) {
         await delay()
-        for (const q of qrs) {
-          if (q.active && q.id !== id) {
-            q.active = false
-            q.deactivated_at = now()
-          }
-        }
-        const q = id ? qrs.find((x) => x.id === id) : null
-        if (q && !q.active) {
-          q.active = true
-          q.activated_at = now()
-        }
+        for (const q of qrs) q.pinned = q.id === id && !q.removed_at
+        syncQrs()
       },
       async isSuper() {
         return superAdmin

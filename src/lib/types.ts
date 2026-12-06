@@ -44,6 +44,9 @@ export interface StudentDetails {
 export interface OrderForm {
   round: FormRound | null
   products: FormProduct[]
+  /** the payment QRs this student sees (up to 2); older databases send only `qr` */
+  qrs?: PaymentQr[]
+  /** the first of `qrs` (kept for older forms) */
   qr: PaymentQr | null
   me: Partial<StudentDetails> | null
   email: string
@@ -119,7 +122,10 @@ export interface AdminRound {
 }
 
 export interface AdminQr extends PaymentQr {
+  /** may be paid to now: in the shuffle pool (randomise on) or made live by hand (randomise off) */
   active: boolean
+  /** made live by hand; counts when randomise is off (at most 2) */
+  pinned?: boolean
   activated_at: string | null
   deactivated_at: string | null
   created_at: string
@@ -128,6 +134,8 @@ export interface AdminQr extends PaymentQr {
 export interface AdminState {
   rounds: AdminRound[]
   qrs: AdminQr[]
+  /** shuffle QRs: each student sees 2 of them, a new pair after each order (missing = old database) */
+  qr_random?: boolean
 }
 
 /** Form-only display settings. Price, sizes and names are edited in MART Orders only. */

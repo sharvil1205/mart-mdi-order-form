@@ -1,6 +1,6 @@
 // The order being built in the customiser, and the draft kept in this browser.
 // Pure functions only (tested in order.test.ts); the screens live in src/screens/.
-import type { CartItem, FormProduct, FormRound, OrderForm, StudentDetails } from './types'
+import type { CartItem, FormProduct, FormRound, OrderForm, PaymentQr, StudentDetails } from './types'
 import { MAX_ITEMS, customSizeError, detailsErrors, printNameError, txnError } from './validate'
 
 /** One item while it's being edited. Becomes a CartItem on submit. */
@@ -32,6 +32,8 @@ export interface Draft {
   editing: string | null
   txn: string
   shot: string | null
+  /** the QR the student says they paid (when the form shows two); kept even if the pair changes */
+  paid_qr?: PaymentQr | null
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -146,6 +148,22 @@ export function fitToForm(d: Draft, form: OrderForm): Draft {
   return { ...d, bag, wip, editing, step: d.step === 'checkout' && !bag.length ? 'customise' : d.step }
 }
 
+/** The payment QRs the form shows this student: up to 2 (an older database sends just one). */
+export const formQrs = (form: OrderForm): PaymentQr[] => (form.qrs ?? (form.qr ? [form.qr] : [])).slice(0, 2)
+
+/** What the student can say they paid: the QRs on show, plus the one they picked before if it has since
+ *  dropped out (the database still takes payments to it for 2 hours). */
+export function payOptions(d: Draft, form: OrderForm): PaymentQr[] {
+  const qrs = formQrs(form)
+  return d.paid_qr && !qrs.some((q) => q.id === d.paid_qr!.id) ? [...qrs, d.paid_qr] : qrs
+}
+
+/** The QR this order is paid to: the one picked, or the only one on show. */
+export function chosenQr(d: Draft, form: OrderForm): PaymentQr | null {
+  const opts = payOptions(d, form)
+  return opts.find((q) => q.id === d.paid_qr?.id) ?? (opts.length === 1 ? opts[0] : null)
+}
+
 /** Everything the checkout needs before Submit lights up. */
 export function checkoutErrors(d: Draft, form: OrderForm): string[] {
   const e: string[] = []
@@ -153,7 +171,8 @@ export function checkoutErrors(d: Draft, form: OrderForm): string[] {
   const bad = firstBadLine(d.bag, form)
   if (bad !== -1) e.push(`Item ${bad + 1}: ${Object.values(lineErrors(d.bag[bad]!, form))[0]}`)
   if (!detailsReady(d.details, form.round!)) e.push('Fill in your details.')
-  if (!form.qr) e.push("Payment isn't open yet.")
+  if (!payOptions(d, form).length) e.push("Payment isn't open yet.")
+  else if (!chosenQr(d, form)) e.push('Pick the QR you paid to.')
   if (txnError(d.txn)) e.push('Add the UPI transaction ID.')
   if (!d.shot) e.push('Add the payment screenshot.')
   return e
@@ -187,6 +206,7 @@ interface OldDraft {
   editing?: string | null
   txn?: string
   shot?: string | null
+  paid_qr?: PaymentQr | null
 }
 
 /**
@@ -195,7 +215,7 @@ interface OldDraft {
  */
 export function restoreDraft(raw: string | null, form: OrderForm): Draft {
   const details = initialDetails(form)
-  const fresh: Draft = { v: 3, step: 'customise', details, bag: [], wip: newLine(form), editing: null, txn: '', shot: null }
+  const fresh: Draft = { v: 3, step: 'customise', details, bag: [], wip: newLine(form), editing: null, txn: '', shot: null, paid_qr: null }
   let d: OldDraft | null = null
   try {
     d = raw ? JSON.parse(raw) : null
@@ -233,6 +253,6 @@ export function restoreDraft(raw: string | null, form: OrderForm): Draft {
   return {
     v: 3, step, details: { ...details, ...(d.details ?? {}) }, bag,
     wip: wip ?? newLine(form, bag[bag.length - 1]), editing,
-    txn: d.txn ?? '', shot: d.shot ?? null,
+    txn: d.txn ?? '', shot: d.shot ?? null, paid_qr: d.paid_qr ?? null,
   }
 }

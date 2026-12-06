@@ -3,8 +3,8 @@ import { Choice, Field, useApi, useFileUrl, useToast } from '../components/ui'
 import type { AuthUser } from '../lib/api'
 import { friendlyError } from '../lib/api'
 import { compressImage } from '../lib/image'
-import { checkoutErrors, draftKey, fitToForm, lineToCart, linesTotal, restoreDraft, type Draft, type Line } from '../lib/order'
-import type { OrderForm, StudentDetails, SubmitResult } from '../lib/types'
+import { checkoutErrors, chosenQr, draftKey, fitToForm, lineToCart, linesTotal, payOptions, restoreDraft, type Draft, type Line } from '../lib/order'
+import type { OrderForm, PaymentQr, StudentDetails, SubmitResult } from '../lib/types'
 import { detailsErrors, inr, normalisePhone, normaliseRoll, normaliseTxn, txnError } from '../lib/validate'
 import BagList from './BagList'
 import Customiser from './Customiser'
@@ -80,7 +80,8 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const qrUrl = useFileUrl('form-assets', form.qr?.image_path)
+  const qrs = payOptions(draft, form)
+  const paidTo = chosenQr(draft, form)
   const shotUrl = useFileUrl('payment-screenshots', draft.shot)
   const mobile = useMemo(() => /Android|iPhone|iPad/i.test(navigator.userAgent), [])
   const dErr = touched ? detailsErrors(details, round) : {}
@@ -105,7 +106,7 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
 
   async function submit() {
     setTouched(true)
-    if (missing.length || !form.qr || !draft.shot) return toast(missing[0] ?? 'Something is missing.')
+    if (missing.length || !paidTo || !draft.shot) return toast(missing[0] ?? 'Something is missing.')
     setBusy(true)
     setError(null)
     try {
@@ -113,7 +114,7 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
         campaignId: round.campaign_id,
         details: { ...details, phone: normalisePhone(details.phone), roll_no: normaliseRoll(details.roll_no), name: details.name.trim() },
         items: bag.map(lineToCart),
-        payment: { qr_id: form.qr.id, txn_id: normaliseTxn(draft.txn), screenshot_path: draft.shot },
+        payment: { qr_id: paidTo.id, txn_id: normaliseTxn(draft.txn), screenshot_path: draft.shot },
       })
       onDone(r)
     } catch (e) {
@@ -124,10 +125,7 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
     }
   }
 
-  const q = form.qr
-  const upiLink = q?.upi_id
-    ? `upi://pay?pa=${encodeURIComponent(q.upi_id)}&pn=${encodeURIComponent(q.payee_name)}&am=${total}&cu=INR&tn=${encodeURIComponent('MART order')}`
-    : null
+  const pickQr = (q: PaymentQr) => setDraft((d) => ({ ...d, paid_qr: q }))
 
   return (
     <div className="co">
@@ -160,24 +158,21 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
 
         <section className="co-card" aria-labelledby="co-pay">
           <h2 id="co-pay"><span className="co-n">2</span> Pay {inr(total)}</h2>
-          {!q ? (
+          {!qrs.length ? (
             <p className="lede">MART hasn't put up a payment QR yet. Your bag is saved in this browser, so come back in a little while and carry on.</p>
           ) : (
-            <div className="co-pay">
-              <div className="qr">{qrUrl ? <img src={qrUrl} alt={`UPI QR code for ${q.payee_name}`} width={220} height={220} /> : <div className="qr-ph" aria-label="Loading the QR" />}</div>
-              <div className="co-pay-meta">
-                <span className="fineprint">Paying</span>
-                <b>{q.payee_name}</b>
-                {q.upi_id && (
-                  <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(q.upi_id!).then(() => toast('UPI ID copied'), () => toast(q.upi_id!))}>
-                    {q.upi_id} <span className="copy">Copy</span>
-                  </button>
-                )}
-                <span className="co-amount">{inr(total)}</span>
-                {upiLink && mobile && <a className="btn primary" href={upiLink}>Open my UPI app</a>}
-                <p className="fineprint">Pay exactly {inr(total)}. Scan with any UPI app, or save the QR and open it from your gallery. Your bag stays saved in this browser while you're in your UPI app.</p>
+            <>
+              {qrs.length > 1 && (
+                <p className="fineprint co-two">Pay <b>either one</b> of these, not both. Two are shown so payments spread out and don't fail. Then tick the one you paid.</p>
+              )}
+              <div className={qrs.length > 1 ? 'co-qrs two' : 'co-qrs'} role={qrs.length > 1 ? 'radiogroup' : undefined} aria-label={qrs.length > 1 ? 'Which QR did you pay?' : undefined}>
+                {qrs.map((q) => (
+                  <QrOption key={q.id} q={q} total={total} mobile={mobile} choose={qrs.length > 1} picked={paidTo?.id === q.id}
+                    bad={touched && !paidTo} onPick={() => pickQr(q)} />
+                ))}
               </div>
-            </div>
+              <p className="fineprint">Pay exactly {inr(total)}. Scan with any UPI app, or save the QR and open it from your gallery. Your bag stays saved in this browser while you're in your UPI app.</p>
+            </>
           )}
         </section>
 
@@ -215,6 +210,38 @@ function Checkout({ form, user, draft, setDraft, onBack, onDone }: {
           <p id="co-left" className="fineprint">{missing.length ? `${missing.length} thing${missing.length === 1 ? '' : 's'} left to fill in.` : 'All set.'}</p>
         </div>
       </aside>
+    </div>
+  )
+}
+
+/** One payment QR on the checkout. With two on show, the student ticks the one they paid. */
+function QrOption({ q, total, mobile, choose, picked, bad, onPick }: {
+  q: PaymentQr; total: number; mobile: boolean; choose: boolean; picked: boolean; bad: boolean; onPick(): void
+}) {
+  const toast = useToast()
+  const url = useFileUrl('form-assets', q.image_path)
+  const upiLink = q.upi_id
+    ? `upi://pay?pa=${encodeURIComponent(q.upi_id)}&pn=${encodeURIComponent(q.payee_name)}&am=${total}&cu=INR&tn=${encodeURIComponent('MART order')}`
+    : null
+  return (
+    <div className={`co-pay${choose ? ' choice' : ''}${picked && choose ? ' picked' : ''}`}>
+      <div className="qr">{url ? <img src={url} alt={`UPI QR code for ${q.payee_name}`} width={220} height={220} /> : <div className="qr-ph" aria-label="Loading the QR" />}</div>
+      <div className="co-pay-meta">
+        <span className="fineprint">Paying</span>
+        <b>{q.payee_name}</b>
+        {q.upi_id && (
+          <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(q.upi_id!).then(() => toast('UPI ID copied'), () => toast(q.upi_id!))}>
+            {q.upi_id} <span className="copy">Copy</span>
+          </button>
+        )}
+        <span className="co-amount">{inr(total)}</span>
+        {upiLink && mobile && <a className="btn primary" href={upiLink} onClick={onPick}>Open my UPI app</a>}
+        {choose && (
+          <label className={`toggle co-paid${bad ? ' bad' : ''}`}>
+            <input type="radio" name="paid-qr" checked={picked} onChange={onPick} /> I paid {q.payee_name}
+          </label>
+        )}
+      </div>
     </div>
   )
 }

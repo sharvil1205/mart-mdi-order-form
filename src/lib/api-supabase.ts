@@ -130,6 +130,15 @@ export function createSupabaseApi(): Api {
       async setActiveQr(id) {
         ok(await sb.rpc('form_admin_set_active_qr', { p_qr_id: id }))
       },
+      async setQrLive(id, live) {
+        ok(await sb.rpc('form_admin_set_qr_live', { p_qr_id: id, p_live: live }))
+      },
+      async setQrRandom(on) {
+        ok(await sb.rpc('form_admin_set_qr_random', { p_on: on }))
+      },
+      async removeQr(id) {
+        ok(await sb.rpc('form_admin_remove_qr', { p_qr_id: id }))
+      },
       async isSuper() {
         const { data, error } = await sb.rpc('is_super')
         return !error && data === true
